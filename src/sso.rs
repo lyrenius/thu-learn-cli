@@ -8,8 +8,9 @@
 //! 1. `GET` the ID login form and read the SM2 public key from `#sm2publicKey`.
 //! 2. `POST` the login check with `i_pass = "04" || SM2(password)` (C1C3C2) and the
 //!    trusted `fingerPrint`; the response links to Learn with a `ticket`.
-//! 3. `GET` Learn's `j_spring_security_thauth_roaming_entry?ticket=...` to create
-//!    the Learn session, then read `_csrf` from the course page.
+//! 3. `GET` Learn's `/f/j_spring_security_thauth_roaming_entry?ticket=...` to create
+//!    the Learn session, then read `_csrf` from the course page. (thu-learn-lib uses
+//!    the `/b/` entry, which Learn has refused with HTTP 403 since 2026-12-08.)
 //!
 //! The fingerprint is only trusted after one interactive browser login in which
 //! the user completes two-factor authentication and the "trust this device" step
@@ -154,8 +155,17 @@ pub fn classify_failure(final_url: &str, html: &str) -> SsoFailure {
     if html.contains("i_pass") || html.contains("sm2publicKey") {
         return SsoFailure::Rejected(login_error_message(html));
     }
+    if SECOND_FACTOR_WORDS.iter().any(|word| html.contains(word)) {
+        return SsoFailure::NeedsTwoFactor;
+    }
     SsoFailure::NoTicket
 }
+
+/// Wording of second-factor pages that may not link to `/b/doubleAuth/`; these are
+/// THU page literals: `二次验证` / `二次认证` ("second verification" / "second
+/// authentication", as in `本次登录需要进行二次验证`, "this login needs a second
+/// verification") and `双因素认证` ("two-factor authentication").
+const SECOND_FACTOR_WORDS: [&str; 4] = ["二次验证", "二次认证", "双因素认证", "two-factor"];
 
 /// Best-effort extraction of the error text shown above a re-rendered login form.
 fn login_error_message(html: &str) -> Option<String> {
@@ -324,6 +334,26 @@ pub(crate) mod tests {
         assert_eq!(
             classify_failure("https://id.tsinghua.edu.cn/x", "<html>maintenance</html>"),
             SsoFailure::NoTicket
+        );
+    }
+
+    #[test]
+    fn second_verification_wording_needs_two_factor() {
+        // Realistic fixture: the page text since 2026-12-08, "this login needs a second verification".
+        assert_eq!(
+            classify_failure(
+                "https://id.tsinghua.edu.cn/do/off/ui/auth/login/check",
+                "<html><body><p>本次登录需要进行二次验证</p></body></html>"
+            ),
+            SsoFailure::NeedsTwoFactor
+        );
+        // A re-rendered login form stays a rejection even if it mentions the second factor.
+        assert_eq!(
+            classify_failure(
+                "https://id.tsinghua.edu.cn/do/off/ui/auth/login/check",
+                r#"<div id="msg_note">Wrong password</div><p>二次验证</p><input id="i_pass">"#
+            ),
+            SsoFailure::Rejected(Some("Wrong password".to_string()))
         );
     }
 
