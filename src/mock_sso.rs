@@ -211,6 +211,7 @@ async fn serve(mut stream: TcpStream, state: &Mutex<State>, is_learn: bool, lear
     let reason = match reply.status {
         200 => "OK",
         302 => "Found",
+        401 => "Unauthorized",
         403 => "Forbidden",
         503 => "Service Unavailable",
         _ => "Status",
@@ -241,10 +242,12 @@ fn learn_route(s: &mut State, req: &Request) -> Reply {
             Reply::html("<html><a href=\"/f/login\">Log in</a></html>")
         }
         ("GET", "/f/login_timeout") => Reply::html("<html>Login timed out</html>"),
-        ("GET", "/b/j_spring_security_thauth_roaming_entry") => {
+        // Like the live server since 2026-12-08: the old `/b/` entry refuses every ticket.
+        (_, "/b/j_spring_security_thauth_roaming_entry") => Reply::status(403),
+        ("GET", "/f/j_spring_security_thauth_roaming_entry") => {
             let ticket = req.query.get("ticket").cloned().unwrap_or_default();
             let Some(pos) = s.tickets.iter().position(|t| *t == ticket) else {
-                return Reply::html("<html>Invalid ticket</html>");
+                return Reply::status(401);
             };
             s.tickets.remove(pos);
             s.counter += 1;

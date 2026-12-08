@@ -57,9 +57,13 @@ impl Endpoints {
         format!("{}/do/off/ui/auth/login/check", self.id)
     }
 
+    /// Learn's ticket exchange, the `/f/` entry that the ID login page itself links to.
+    ///
+    /// thu-learn-lib uses `/b/j_spring_security_thauth_roaming_entry`, but since
+    /// 2026-12-08 Learn answers every request there with HTTP 403.
     fn roaming(&self, ticket: &str) -> Result<url::Url> {
         let mut url = url::Url::parse(&format!(
-            "{}/b/j_spring_security_thauth_roaming_entry",
+            "{}/f/j_spring_security_thauth_roaming_entry",
             self.learn
         ))?;
         url.query_pairs_mut().append_pair("ticket", ticket);
